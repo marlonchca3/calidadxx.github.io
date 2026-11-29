@@ -4,6 +4,9 @@
       <canvas id="three-bg" ref="threeBg" aria-hidden="true"></canvas>
 
       <form class="login-card" @submit.prevent="signInWithEmail">
+        <button class="chip theme-toggle" type="button" :aria-label="theme === 'dark' ? 'Activar modo día' : 'Activar modo noche'" :aria-pressed="theme === 'light'" @click="toggleTheme">
+              {{ theme === 'dark' ? '☀ Modo día' : '☾ Modo noche' }}
+            </button>
         <div class="login-brand">
           <p>DIVMAAER</p>
           <h1>Control de Calidad</h1>
@@ -127,6 +130,9 @@
           </div>
 
           <div class="top-actions">
+            <button class="chip theme-toggle" type="button" :aria-label="theme === 'dark' ? 'Activar modo día' : 'Activar modo noche'" :aria-pressed="theme === 'light'" @click="toggleTheme">
+              {{ theme === 'dark' ? '☀ Modo día' : '☾ Modo noche' }}
+            </button>
             <button class="chip text-size-btn" type="button" :title="textSizeLarge ? 'Achicar letras' : 'Agrandar letras'" @click="textSizeLarge = !textSizeLarge">
               {{ textSizeLarge ? "A-" : "A+" }}
             </button>
@@ -223,6 +229,19 @@
               </form>
             </div>
           </section>
+        </section>
+
+        <MaintenanceView v-if="activeView === 'mantenimiento'" :aircrafts="fleet.aircrafts" :selected-id="fleet.selectedId" :can-edit="isOwner" :cloud-status="cloudStatus" :cloud-error="cloudStatusError" :cloud-error-message="cloudErrorMessage" @save="saveMaintenance" />
+
+        <section v-if="activeView === 'biblioteca'" id="biblioteca" class="panel view">
+          <h2>Biblioteca</h2>
+          <p class="panel-sub">Selecciona una aeronave para abrir su biblioteca en Google Drive. Los enlaces se abren en una pestaña nueva.</p>
+          <nav class="library-tabs" aria-label="Bibliotecas por aeronave">
+            <a v-for="library in libraries" :key="library.name" class="library-tab" :href="library.url" target="_blank" rel="noopener noreferrer" :aria-label="`${library.name}: abrir biblioteca en una pestaña nueva`">
+              <span>{{ library.name }}</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </nav>
         </section>
 
         <template v-if="activeView !== 'aeronaves'">
@@ -654,7 +673,7 @@
               </article>
               <article class="mini">
                 <p>Proximos 180 dias</p>
-                <b style="color: #ffd58f">{{ fleetAlertMetrics.dueIn180 }}</b>
+                <b style="color: var(--warn)">{{ fleetAlertMetrics.dueIn180 }}</b>
               </article>
               <article class="mini">
                 <p>Riesgo Global</p>
@@ -853,6 +872,8 @@
 
 <script>
 import * as THREE from "three";
+import { applyTheme, preferredTheme } from "./theme.js";
+import MaintenanceView from "./MaintenanceView.vue";
 import { hasStoredFleet } from "./syncRules.js";
 import addIcon from "./icons/agregar.svg";
 import openIcon from "./icons/abrir.svg";
@@ -863,6 +884,7 @@ import collapseIcon from "./icons/contraer.svg";
 import componentsIcon from "./icons/componentes.svg";
 import dashboardIcon from "./icons/dashboard.svg";
 import databaseIcon from "./icons/base-datos.svg";
+import libraryIcon from "./icons/biblioteca.svg";
 import deleteIcon from "./icons/eliminar.svg";
 import downloadIcon from "./icons/descargar.svg";
 import editIcon from "./icons/editar.svg";
@@ -1250,6 +1272,7 @@ function loadScript(src) {
 
 export default {
   name: "App",
+  components: { MaintenanceView },
 
   data() {
     return {
@@ -1288,6 +1311,7 @@ export default {
       mobileMenuOpen: false,
       sidebarCollapsed: false,
       textSizeLarge: false,
+      theme: preferredTheme(),
       icons: {
         add: addIcon,
         open: openIcon,
@@ -1321,11 +1345,18 @@ export default {
       editingAircraftDraft: { code: "", name: "", notes: "" },
       draggingAircraftId: "",
       draggingRowIndex: null,
+      libraries: [
+        { name: "MI-17", url: "https://drive.google.com/drive/folders/1FAvHNVqNPrDSDbB3pBei97i04xMdDT_u" },
+        { name: "AN-32B", url: "https://drive.google.com/drive/folders/183xlhi3jih3fhf6rAqKT8H1W5P-A4-cw" },
+        { name: "EC-145", url: "https://drive.google.com/drive/folders/10usjPlLVowQVQKqXmGyPQyQn0V2885hn" }
+      ],
       menuItems: [
         { label: "Dashboard", target: "dashboard", icon: dashboardIcon },
         { label: "Aeronaves", target: "aeronaves", icon: aircraftsIcon },
         { label: "Buscar", target: "buscar", icon: searchIcon },
         { label: "Componentes", target: "componentes", icon: componentsIcon },
+        { label: "Mantenimiento", target: "mantenimiento", icon: overhaulIcon },
+        { label: "Biblioteca", target: "biblioteca", icon: libraryIcon },
         { label: "Base de datos", target: "base-datos", icon: databaseIcon },
         { label: "Alertas", target: "alertas", icon: alertsIcon },
         { label: "Calendario", target: "calendario", icon: calendarIcon },
@@ -1467,7 +1498,7 @@ export default {
     riskRingStyle() {
       const degrees = Math.round((this.metrics.risk / 100) * 360);
       return {
-        background: `conic-gradient(${this.riskLabel.color} 0 ${degrees}deg, #183458 ${degrees}deg 360deg)`
+        background: `conic-gradient(${this.riskLabel.color} 0 ${degrees}deg, var(--chart-track) ${degrees}deg 360deg)`
       };
     },
 
@@ -1596,7 +1627,7 @@ export default {
         start = end;
         return stop;
       });
-      return { background: stops.length ? `conic-gradient(${stops.join(", ")})` : "#183458" };
+      return { background: stops.length ? `conic-gradient(${stops.join(", ")})` : "var(--chart-track)" };
     },
 
     statusChart() {
@@ -1617,7 +1648,7 @@ export default {
         start = end;
         return stop;
       });
-      return { background: stops.length ? `conic-gradient(${stops.join(", ")})` : "#183458" };
+      return { background: stops.length ? `conic-gradient(${stops.join(", ")})` : "var(--chart-track)" };
     },
 
     trendChart() {
@@ -1830,6 +1861,11 @@ export default {
   },
 
   methods: {
+    toggleTheme() {
+      this.theme = this.theme === "dark" ? "light" : "dark";
+      applyTheme(this.theme, true);
+    },
+
     normalizeSearchTerm(value) {
       return String(value || "")
         .normalize("NFD")
@@ -2199,6 +2235,16 @@ export default {
       return label.length > 12 ? `${label.slice(0, 11)}…` : label;
     },
 
+    async saveMaintenance({ aircraftId, items, counters }) {
+      if (!this.isOwner) return;
+      const aircraft = this.fleet.aircrafts.find((entry) => entry.id === aircraftId);
+      if (!aircraft) return;
+      aircraft.maintenance = items;
+      aircraft.maintenanceCounters = counters;
+      this.recordSystemChange("Mantenimiento actualizado", aircraft.code, aircraft.code);
+      await this.persistFleet();
+    },
+
     async persistFleet() {
       const timestamp = Date.now();
       this.fleet.trash = normalizeTrash(this.fleet.trash);
@@ -2391,6 +2437,8 @@ export default {
           code: String(aircraft.code || ""),
           name: String(aircraft.name || ""),
           notes: String(aircraft.notes || ""),
+          maintenance: Array.isArray(aircraft.maintenance) ? aircraft.maintenance : [],
+          maintenanceCounters: aircraft.maintenanceCounters || {},
           rows: Array.isArray(aircraft.rows) ? aircraft.rows.map(normalizeRow) : []
         })).filter((aircraft) => aircraft.id && aircraft.code)
       };
