@@ -14,6 +14,7 @@ service cloud.firestore {
           || request.auth.token.email in [
             'calidad@divmaaer.com',
             'marlonchca3@gmail.com',
+            'marlonchca@hotmail.com',
             'gato0247@gmail.com',
             'tatianamhl250197@gmail.com'
           ]);
