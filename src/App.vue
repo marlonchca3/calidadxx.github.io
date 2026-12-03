@@ -918,6 +918,7 @@ const EDITOR_EMAILS = [
   "marlonchca3@gmail.com",
   "marlonchca@hotmail.com",
   "gato0247@gmail.com",
+  "jorgequintana3107@gmail.com",
   "tatianamhl250197@gmail.com"
 ];
 
