@@ -925,7 +925,9 @@ const OWNER_EMAIL = "calidad@divmaaer.com";
 const EDITOR_EMAILS = [
   OWNER_EMAIL,
   "marlonchca3@gmail.com",
+  "marlonchca@hotmail.com",
   "gato0247@gmail.com",
+  "jorgequintana3107@gmail.com",
   "tatianamhl250197@gmail.com"
 ];
 
