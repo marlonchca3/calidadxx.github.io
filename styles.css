@@ -625,9 +625,50 @@ main,
 
 .aircraft-chip {
   max-width: 245px;
+  padding: 0 10px;
 }
 
-.aircraft-chip span:first-child {
+.aircraft-chip select {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 7px 16px 7px 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+.aircraft-chip select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.aircraft-chip option {
+  color: var(--text);
+  background: var(--card-bg);
+}
+
+html[data-theme="light"] .aircraft-chip select {
+  color-scheme: light;
+}
+
+.aircraft-chip .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.aircraft-chip span:first-child:not(.sr-only) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2643,6 +2684,10 @@ footer {
   .auth-inline-input,
   .auth-btn {
     width: 100%;
+  }
+
+  .aircraft-chip {
+    max-width: none;
   }
 
   .auth-box {

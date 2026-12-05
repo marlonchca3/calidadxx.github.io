@@ -136,7 +136,12 @@
             <button class="chip text-size-btn" type="button" :title="textSizeLarge ? 'Achicar letras' : 'Agrandar letras'" @click="textSizeLarge = !textSizeLarge">
               {{ textSizeLarge ? "A-" : "A+" }}
             </button>
-            <div class="chip aircraft-chip"><span>{{ aircraftChip }}</span> <span>▼</span></div>
+            <label class="chip aircraft-chip">
+              <span class="sr-only">Seleccionar aeronave</span>
+              <select :value="fleet.selectedId" :disabled="!fleet.aircrafts.length" @change="changeAircraft">
+                <option v-for="aircraft in fleet.aircrafts" :key="aircraft.id" :value="aircraft.id">{{ aircraft.code }} — {{ aircraft.name }}</option>
+              </select>
+            </label>
             <div class="chip date-chip"><img class="chip-icon" :src="icons.calendar" alt="" aria-hidden="true"> {{ todayLabel }}</div>
             <div class="chip firebase-chip" :class="{ 'sync-error': cloudStatusError }" :title="cloudErrorMessage || cloudStatus">
               <img class="chip-icon" :src="icons.sync" alt="" aria-hidden="true">
@@ -232,6 +237,8 @@
         </section>
 
         <MaintenanceView v-if="activeView === 'mantenimiento'" :aircrafts="fleet.aircrafts" :selected-id="fleet.selectedId" :can-edit="isOwner" :cloud-status="cloudStatus" :cloud-error="cloudStatusError" :cloud-error-message="cloudErrorMessage" @save="saveMaintenance" />
+        <FlightsView v-if="activeView === 'vuelos'" :key="fleet.selectedId" :aircrafts="fleet.aircrafts" :selected-id="fleet.selectedId" :can-edit="isOwner" @save="saveFlights" />
+        <AircraftDetailView v-if="activeView === 'detalle-aeronave' && currentAircraft" :key="currentAircraft.id" :aircraft="currentAircraft" :can-edit="isOwner" @back="navigate('aeronaves', 'Aeronaves')" @open-flights="navigate('vuelos', 'Vuelos')" @save-details="saveAircraftDetails" />
 
         <section v-if="activeView === 'biblioteca'" id="biblioteca" class="panel view">
           <h2>Biblioteca</h2>
@@ -874,6 +881,8 @@
 import * as THREE from "three";
 import { applyTheme, preferredTheme } from "./theme.js";
 import MaintenanceView from "./MaintenanceView.vue";
+import FlightsView from "./FlightsView.vue";
+import AircraftDetailView from "./AircraftDetailView.vue";
 import { hasStoredFleet } from "./syncRules.js";
 import addIcon from "./icons/agregar.svg";
 import openIcon from "./icons/abrir.svg";
@@ -964,8 +973,8 @@ function createDefaultFleet() {
     changes: [],
     trash: [],
     aircrafts: [
-      { id: "pnp-501", code: "PNP-501", name: "Mi-17 MTV-1", rows: cloneData(defaultRowsPnp501).map(normalizeRow) },
-      { id: "pnp-506", code: "PNP-506", name: "Mi-171", rows: [] }
+      { id: "pnp-501", code: "PNP-501", name: "Mi-17 MTV-1", rows: cloneData(defaultRowsPnp501).map(normalizeRow), flights: [] },
+      { id: "pnp-506", code: "PNP-506", name: "Mi-171", rows: [], flights: [] }
     ]
   };
 }
@@ -1272,7 +1281,7 @@ function loadScript(src) {
 
 export default {
   name: "App",
-  components: { MaintenanceView },
+  components: { MaintenanceView, FlightsView, AircraftDetailView },
 
   data() {
     return {
@@ -1356,6 +1365,7 @@ export default {
         { label: "Buscar", target: "buscar", icon: searchIcon },
         { label: "Componentes", target: "componentes", icon: componentsIcon },
         { label: "Mantenimiento", target: "mantenimiento", icon: overhaulIcon },
+        { label: "Vuelos", target: "vuelos", icon: aircraftsIcon },
         { label: "Biblioteca", target: "biblioteca", icon: libraryIcon },
         { label: "Base de datos", target: "base-datos", icon: databaseIcon },
         { label: "Alertas", target: "alertas", icon: alertsIcon },
@@ -1433,13 +1443,6 @@ export default {
           })
           .filter(Boolean)
       )).sort((a, b) => Number(b.exact) - Number(a.exact) || a.aircraftCode.localeCompare(b.aircraftCode));
-    },
-
-    aircraftChip() {
-      if (!this.currentAircraft) {
-        return "--";
-      }
-      return `${this.currentAircraft.code} (${this.currentAircraft.name})`;
     },
 
     cloudStatusText() {
@@ -2245,6 +2248,26 @@ export default {
       await this.persistFleet();
     },
 
+    async saveFlights({ aircraftId, flights }) {
+      if (!this.isOwner) return;
+      const aircraft = this.fleet.aircrafts.find((entry) => entry.id === aircraftId);
+      if (!aircraft) return;
+      aircraft.flights = flights;
+      const flight = flights[flights.length - 1];
+      this.recordSystemChange("Vuelo registrado", `${aircraft.code}: ${flight?.departure || ""} → ${flight?.arrival || ""}`, aircraft.code);
+      await this.persistFleet();
+    },
+
+    async saveAircraftDetails({ aircraftId, ...details }) {
+      if (!this.isOwner) return;
+      const aircraft = this.fleet.aircrafts.find((entry) => entry.id === aircraftId);
+      if (!aircraft) return;
+      Object.assign(aircraft, details);
+      const action = Object.hasOwn(details, "knownIssues") ? "Incidencias actualizadas" : "Reservas actualizadas";
+      this.recordSystemChange(action, aircraft.code, aircraft.code);
+      await this.persistFleet();
+    },
+
     async persistFleet() {
       const timestamp = Date.now();
       this.fleet.trash = normalizeTrash(this.fleet.trash);
@@ -2439,6 +2462,10 @@ export default {
           notes: String(aircraft.notes || ""),
           maintenance: Array.isArray(aircraft.maintenance) ? aircraft.maintenance : [],
           maintenanceCounters: aircraft.maintenanceCounters || {},
+          flights: Array.isArray(aircraft.flights) ? aircraft.flights : [],
+          knownIssues: Array.isArray(aircraft.knownIssues) ? aircraft.knownIssues : [],
+          reservations: Array.isArray(aircraft.reservations) ? aircraft.reservations : [],
+          certificates: Array.isArray(aircraft.certificates) ? aircraft.certificates : [],
           rows: Array.isArray(aircraft.rows) ? aircraft.rows.map(normalizeRow) : []
         })).filter((aircraft) => aircraft.id && aircraft.code)
       };
@@ -3183,7 +3210,19 @@ export default {
       }
       this.fleet.selectedId = aircraftId;
       await this.persistFleet();
-      this.navigate("base-datos", "Base de datos");
+      this.navigate("detalle-aeronave", "Aeronaves");
+    },
+
+    async changeAircraft(event) {
+      const aircraftId = event.target.value;
+      if (!this.fleet.aircrafts.some((aircraft) => aircraft.id === aircraftId)) {
+        return;
+      }
+      if (this.fleet.selectedId === aircraftId) {
+        return;
+      }
+      this.fleet.selectedId = aircraftId;
+      await this.persistFleet();
     },
 
     startAircraftEdit(aircraft) {
@@ -3298,7 +3337,7 @@ export default {
       const id = `${code.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`;
       const scrollX = window.scrollX;
       const scrollY = window.scrollY;
-      this.fleet.aircrafts.push({ id, code, name, notes, rows: [] });
+      this.fleet.aircrafts.push({ id, code, name, notes, rows: [], flights: [] });
       this.fleet.selectedId = id;
       this.newAircraft.code = "";
       this.newAircraft.name = "";
