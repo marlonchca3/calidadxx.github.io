@@ -535,6 +535,8 @@
             <div class="table-title">
               <h2>Base de Datos de Componentes</h2>
               <div class="table-tools">
+                <button class="table-btn" type="button" :disabled="!isOwner || !currentAircraft" title="Importa Descripción-componente, N° de serie y N° de parte desde Excel" @click="$refs.componentExcelInput.click()">Importar Excel</button>
+                <input ref="componentExcelInput" type="file" accept=".xlsx,.xls" hidden @change="importComponentExcel">
                 <div class="component-add-menu">
                   <button class="table-btn" type="button" :disabled="!isOwner" @click="componentAddMenuOpen = !componentAddMenuOpen"><img class="btn-icon" :src="icons.add" alt="" aria-hidden="true">Agregar componente</button>
                   <div v-if="componentAddMenuOpen && isOwner" class="component-add-options">
@@ -549,6 +551,7 @@
             <p class="readonly-note" :class="{ visible: !isOwner }" style="margin: 0 14px 10px;">
               Modo solo lectura: solo el propietario puede editar la base de datos.
             </p>
+            <p class="panel-sub" style="margin: 0 14px 10px;">Importa la primera hoja de archivos .xlsx o .xls con los encabezados Descripción-componente, N° de serie y N° de parte. Las filas se agregarán al final.</p>
 
             <div class="table-wrap">
               <table class="components-table">
@@ -556,6 +559,7 @@
                   <tr>
                     <th class="sticky-order-col">Orden</th>
                     <th class="sticky-component-col">Componente</th>
+                    <th>N° DE PARTE</th>
                     <th>Serie</th>
                     <th>Fecha fabricacion</th>
                     <th>Taller</th>
@@ -605,6 +609,7 @@
                       </button>
                     </td>
                     <td class="sticky-component-col"><div class="table-component"><span class="component-logo" :class="categoryClass(row)">{{ componentLogo(row) }}</span><input v-model="row.component" class="cell-input" :disabled="!isOwner" @change="saveRowFieldChange(row, 'Componente')"></div></td>
+                    <td><input v-model="row.partNumber" class="cell-input" :disabled="!isOwner" @change="saveRowFieldChange(row, 'N° de parte')"></td>
                     <td><input v-model="row.series" class="cell-input" :disabled="!isOwner" @change="saveRowFieldChange(row, 'Serie')"></td>
                     <td><input v-model="row.manufactureDate" class="cell-input" :disabled="!isOwner" placeholder="dd/mm/aaaa" @change="saveRowFieldChange(row, 'Fecha fabricacion', 'tsn')"></td>
                     <td><input v-model="row.workshop" class="cell-input" :disabled="!isOwner" @change="saveRowFieldChange(row, 'Taller')"></td>
@@ -1040,6 +1045,7 @@ function normalizeRow(row) {
 
   return {
     component: String(row.component || ""),
+    partNumber: String(row.partNumber || ""),
     series: String(row.series || ""),
     manufactureDate: String(row.manufactureDate || row.fabricationDate || row.fechaFabricacion || ""),
     workshop: String(row.workshop || ""),
@@ -2425,6 +2431,59 @@ export default {
       await this.persistFleet();
     },
 
+    async importComponentExcel(event) {
+      const input = event.target;
+      const file = input.files && input.files[0];
+      if (!file) {
+        return;
+      }
+
+      try {
+        if (!this.isOwner || !this.currentAircraft) {
+          throw new Error("Solo el propietario puede importar componentes.");
+        }
+        if (!/\.(xlsx|xls)$/i.test(file.name)) {
+          throw new Error("Selecciona un archivo Excel .xlsx o .xls.");
+        }
+
+        const { parseComponentExcel } = await import("./componentExcel.js");
+        const importedComponents = parseComponentExcel(new Uint8Array(await file.arrayBuffer()));
+        if (!importedComponents.length) {
+          window.alert("No se encontraron filas con datos para importar.");
+          return;
+        }
+
+        const importedRows = importedComponents.map((component) => normalizeRow({
+          ...this.getComponentTemplate(),
+          ...component,
+          overhaul: "",
+          assigned: "",
+          consumed: "",
+          remaining: "",
+          assignedTboHours: "",
+          assignedTboYears: "",
+          consumedTboHours: "",
+          assignedTsnHours: "",
+          assignedTsnYears: "",
+          consumedTsnHours: "",
+          due: ""
+        }));
+        this.currentAircraft.rows.push(...importedRows);
+        this.recordSystemChange(
+          "Componentes importados",
+          `${this.currentAircraft.code}: ${importedRows.length} componentes desde ${file.name}`
+        );
+        const saved = await this.persistFleet();
+        const message = `Se importaron ${importedRows.length} componentes a ${this.currentAircraft.code}.`;
+        window.alert(saved ? message : `${message} Quedaron guardados localmente, pero no se sincronizaron con Firebase.`);
+      } catch (error) {
+        console.error("Error al importar componentes desde Excel:", error);
+        window.alert(`No se pudo importar el archivo Excel. ${error instanceof Error ? error.message : "Error inesperado."}`);
+      } finally {
+        input.value = "";
+      }
+    },
+
     updateCloudStatus(message, isError = false, detail = "") {
       this.cloudStatus = message;
       this.cloudStatusError = isError;
@@ -2778,6 +2837,7 @@ export default {
       const headers = [
         "Orden",
         "Componente",
+        "N° DE PARTE",
         "Serie",
         "Fecha fabricacion",
         "Taller",
@@ -2804,7 +2864,7 @@ export default {
       ];
 
       const columnWidths = [
-        7, 24, 16, 16, 20, 18, 16, 16, 16, 16, 16,
+        7, 24, 16, 16, 16, 20, 18, 16, 16, 16, 16, 16,
         16, 16, 16, 17, 17, 17, 17, 22, 16, 22, 16, 30, 16, 14
       ];
 
@@ -2824,6 +2884,7 @@ export default {
         const values = [
           index + 1,
           row.component || "--",
+          row.partNumber || "--",
           row.series || "--",
           row.manufactureDate || "--",
           row.workshop || "--",
@@ -3389,6 +3450,7 @@ export default {
     getComponentTemplate(templateKey = "generic") {
       const baseTemplate = {
         component: "Nuevo componente",
+        partNumber: "",
         series: "",
         manufactureDate: "",
         workshop: "",
