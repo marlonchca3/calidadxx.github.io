@@ -2226,6 +2226,59 @@ th {
   transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
 }
 
+.aircraft-cover {
+  height: 132px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-md) - 4px);
+  background: rgba(3, 12, 27, 0.72);
+}
+
+.aircraft-cover img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.aircraft-cover-placeholder {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.aircraft-cover-placeholder span:first-child {
+  color: var(--accent);
+  font-size: 28px;
+}
+
+.aircraft-cover-upload {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.aircraft-cover-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.aircraft-cover-upload.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aircraft-cover-upload input:disabled {
+  cursor: not-allowed;
+}
+
 .aircraft-card:active {
   cursor: grabbing;
 }

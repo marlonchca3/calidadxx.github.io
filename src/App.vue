@@ -179,6 +179,13 @@
                     @drop.prevent="dropAircraft($event, aircraft.id)"
                     @dragend="finishAircraftDrag"
                   >
+                    <div class="aircraft-cover">
+                      <img v-if="aircraft.coverImageUrl" :src="aircraft.coverImageUrl" :alt="`Portada de ${aircraft.code}`">
+                      <div v-else class="aircraft-cover-placeholder">
+                        <span aria-hidden="true">✈</span>
+                        <span>Sin foto de portada</span>
+                      </div>
+                    </div>
                     <template v-if="editingAircraftId === aircraft.id">
                       <input v-model.trim="editingAircraftDraft.code" class="aircraft-edit-input" type="text" maxlength="30" aria-label="N° de cola de aeronave">
                       <input v-model.trim="editingAircraftDraft.name" class="aircraft-edit-input" type="text" maxlength="80" aria-label="Modelo de aeronave">
@@ -219,6 +226,16 @@
                         <img class="btn-icon" :src="icons.delete" alt="" aria-hidden="true">
                         Eliminar
                       </button>
+                      <label class="table-btn aircraft-cover-upload" :class="{ disabled: !isOwner }">
+                        {{ aircraft.coverImageUrl ? "Cambiar portada" : "Agregar portada" }}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          :disabled="!isOwner"
+                          :aria-label="`Seleccionar foto de portada para ${aircraft.code}`"
+                          @change="uploadAircraftCover($event, aircraft)"
+                        >
+                      </label>
                     </div>
                   </article>
                 </div>
@@ -924,6 +941,9 @@ const FIRESTORE_DOCUMENT = "main";
 const MAX_CHANGE_LOG = 20;
 const TRASH_RETENTION_DAYS = 30;
 const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 86400000;
+const MAX_AIRCRAFT_COVER_FILE_SIZE = 15 * 1024 * 1024;
+const MAX_AIRCRAFT_COVER_WIDTH = 1280;
+const MAX_AIRCRAFT_COVER_HEIGHT = 720;
 const TODAY = new Date();
 TODAY.setHours(0, 0, 0, 0);
 const OWNER_EMAIL = "calidad@divmaaer.com";
@@ -956,6 +976,43 @@ const defaultRowsPnp501 = [
 
 function cloneData(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+async function prepareAircraftCover(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Selecciona una imagen JPG, PNG o WebP.");
+  }
+  if (file.size > MAX_AIRCRAFT_COVER_FILE_SIZE) {
+    throw new Error("La imagen original debe pesar menos de 15 MB.");
+  }
+
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error("No se pudo leer la imagen seleccionada.");
+  }
+
+  const scale = Math.min(1, MAX_AIRCRAFT_COVER_WIDTH / bitmap.width, MAX_AIRCRAFT_COVER_HEIGHT / bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("Este navegador no puede procesar la imagen.");
+  }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+  if (!blob) {
+    throw new Error("No se pudo preparar la imagen para guardarla.");
+  }
+  if (blob.size > 512 * 1024) {
+    throw new Error("La foto optimizada supera el límite de 512 KB.");
+  }
+  return blob;
 }
 
 function readFleetMeta() {
@@ -2521,6 +2578,8 @@ export default {
           code: String(aircraft.code || ""),
           name: String(aircraft.name || ""),
           notes: String(aircraft.notes || ""),
+          coverImageUrl: typeof aircraft.coverImageUrl === "string" ? aircraft.coverImageUrl : "",
+          coverImagePath: typeof aircraft.coverImagePath === "string" ? aircraft.coverImagePath : "",
           maintenance: Array.isArray(aircraft.maintenance) ? aircraft.maintenance : [],
           maintenanceCounters: aircraft.maintenanceCounters || {},
           flights: Array.isArray(aircraft.flights) ? aircraft.flights : [],
@@ -3334,6 +3393,61 @@ export default {
       }
     },
 
+    async uploadAircraftCover(event, aircraft) {
+      const input = event.currentTarget;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!this.isOwner) {
+        window.alert("Solo el propietario puede cambiar la portada.");
+        input.value = "";
+        return;
+      }
+
+      let uploadedPath = "";
+      try {
+        const blob = await prepareAircraftCover(file);
+        if (!window.firebase || !window.firebase.storage) {
+          throw new Error("Firebase Storage no está disponible.");
+        }
+
+        uploadedPath = `aircraft-covers/${aircraft.id}/${crypto.randomUUID()}.jpg`;
+        const storage = window.firebase.storage();
+        const snapshot = await storage.ref().child(uploadedPath).put(blob, { contentType: "image/jpeg" });
+        const coverImageUrl = await snapshot.ref.getDownloadURL();
+        const previousPath = aircraft.coverImagePath;
+        aircraft.coverImageUrl = coverImageUrl;
+        aircraft.coverImagePath = uploadedPath;
+        this.recordSystemChange("Foto de portada actualizada", aircraft.code, aircraft.code);
+
+        const saved = await this.persistFleet();
+        if (!saved) {
+          window.alert("La portada quedó guardada en este dispositivo, pero Firebase no pudo sincronizar el cambio.");
+          return;
+        }
+
+        if (previousPath) {
+          try {
+            await storage.ref().child(previousPath).delete();
+          } catch (error) {
+            console.error("No se pudo borrar la portada anterior:", error);
+            window.alert("La nueva portada se guardó, pero no se pudo borrar la imagen anterior de Firebase Storage.");
+          }
+        }
+      } catch (error) {
+        if (uploadedPath && aircraft.coverImagePath !== uploadedPath) {
+          try {
+            await window.firebase.storage().ref().child(uploadedPath).delete();
+          } catch (cleanupError) {
+            console.error("No se pudo borrar la carga incompleta de la portada:", cleanupError);
+          }
+        }
+        const detail = error instanceof Error ? error.message : "Error inesperado.";
+        window.alert(`No se pudo guardar la portada de ${aircraft.code}. ${detail}`);
+      } finally {
+        input.value = "";
+      }
+    },
+
     aircraftIndex(aircraftId) {
       return this.fleet.aircrafts.findIndex((aircraft) => aircraft.id === aircraftId);
     },
@@ -3759,6 +3873,7 @@ export default {
         await loadScript("https://www.gstatic.com/firebasejs/10.12.3/firebase-app-compat.js");
         await loadScript("https://www.gstatic.com/firebasejs/10.12.3/firebase-auth-compat.js");
         await loadScript("https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore-compat.js");
+        await loadScript("https://www.gstatic.com/firebasejs/10.12.3/firebase-storage-compat.js");
       } catch (error) {
         console.error("Firebase SDK load error:", error);
         this.updateLoginHint("Firebase Auth no esta disponible.", true);
